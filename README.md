@@ -1,44 +1,80 @@
-# 🏠 Production-Grade Housing Price Prediction Pipeline
+# Housing Price Prediction
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/)
 
-An end-to-end predictive modeling pipeline engineered to estimate residential real estate valuations. This project demonstrates statistical data sanitation, ordinal value hierarchy modeling, and a stabilized Ordinary Least Squares (OLS) regression framework optimized for robust generalizability.
+An OLS regression model to estimate residential property prices, with a focus
+on getting the preprocessing right rather than chasing accuracy: log-transforms
+for skewed variables, and an explicit ordinal encoding for furnishing status
+instead of one-hot encoding.
 
----
+## Results (held-out test set)
 
-## 🎯 Executive Summary & Performance
+| Metric | Value |
+|---|---|
+| R² | 0.6652 |
+| MAE (log space) | 0.2056 |
+| RMSE (log space) | 0.2542 |
 
-The core objective of this model is to uncover structural pricing drivers and accurately predict property valuations. Rather than optimizing blindly for training accuracy, this pipeline prioritizes **model parsimony and stability**, ensuring clean generalization on unobserved market data.
+Since the target is log-transformed during preprocessing, the MAE of 0.2056
+roughly corresponds to an average prediction error of **~20.5%** in real
+price terms — not the raw MAE number itself, which would be misleading
+without that conversion.
 
-### Model Evaluation Metrics (Out-of-Sample Test Set)
-* **Coefficient of Determination ($R^2$):** `0.6652` *(The model accounts for ~66.5% of total variance in the log-transformed target space)*
-* **Log Mean Absolute Error (MAE):** `0.2056`
-* **Log Root Mean Squared Error (RMSE):** `0.2542`
+## Why log-transform price and area
 
-> **Analytical Note on Metric Interpretation:** Because the target variable undergoes log-transformation during preprocessing to handle extreme variance, the validation MAE of `0.2056` maps approximately to a real-world average prediction error margin of **~20.5%** across test distributions.
+Both `price` and `area` are heavily right-skewed, which violates the
+constant-variance assumption OLS depends on and produces unstable
+coefficients if left untreated. Applying `np.log1p` to both brought them
+much closer to normal and stabilized residual variance.
 
----
+## Why furnishing status is ordinal, not one-hot encoded
 
-## 📈 Strategic Data Insights (EDA)
+The data shows a consistent value ordering: `furnished > semi-furnished >
+unfurnished`. One-hot encoding would throw that ordering away and force the
+model to relearn it from scratch across separate dummy columns. Instead,
+furnishing status is mapped directly to an ordinal scale:
 
-Exploratory Data Analysis revealed two critical structural properties that directly informed our downstream engineering choices:
+```python
+{'unfurnished': 0, 'semi-furnished': 1, 'furnished': 2}
+```
 
-### 1. Verification of Ordinal Hierarchy
-Multi-variable distribution analysis confirmed a strict, non-nominal progression in market value dictated by property finishing status:
-$$\text{Furnished} > \text{Semi-Furnished} > \text{Unfurnished}$$
-Treating this feature as a nominal variable (One-Hot Encoding) would discard this natural value gradient. Therefore, a explicit ordinal mapping schema was enforced.
+## What this model doesn't do well (yet)
 
-### 2. Variance Stabilization Strategy
-Both the target feature (`price`) and the primary continuous feature (`area`) exhibited heavy right-skewness and heteroscedasticity. Left untreated, these violations of OLS assumptions degrade linear coefficients. A mathematical log-transform ($y = \ln(x + 1)$) successfully normalized distributions and stabilized residual variance.
+- **No baseline comparison.** There's no dumb baseline (e.g. mean price, or a
+  single-feature regression on area) to show how much the full pipeline is
+  actually buying over something trivial.
+- **No regularization tried.** A plain OLS fit was used throughout — Ridge or
+  Lasso would be a natural next step to check whether any coefficients are
+  unstable or whether multicollinearity is an issue.
+- **No error analysis.** There's no breakdown of where the model's errors are
+  concentrated (e.g. does it do worse on very large or very small properties?)
+- **No comparison to a non-linear model.** A tree-based model (Random Forest /
+  Gradient Boosting) would likely pick up interaction effects (e.g. area ×
+  location) that a linear model structurally can't capture, and would be a
+  useful upper-bound comparison even if the final model stays linear.
+- **The trained model (`housing_model.pkl`) has no inference script.** Right
+  now there's no way to actually load it and get a prediction outside the
+  notebook — see "Next steps" below.
 
----
+## Next steps
 
-## 🛠️ Feature Engineering & Preprocessing Pipeline
+1. Add a `predict.py` that loads `housing_model.pkl` and takes raw feature
+   values in, so the trained model is actually usable outside the notebook.
+2. Add the EDA plots referenced above (skew before/after log-transform,
+   residual plots) directly into this README as images, rather than leaving
+   them in the notebook only.
+3. Try Ridge/Lasso and a single tree-based model as comparisons.
+4. Add a basic baseline metric for context (e.g. mean-price baseline R²/MAE).
 
-To maintain deterministic data integrity, transformations are processed via an isolated, step-by-step pipeline prior to matrix operations:
+## Stack
 
-* **Log-Normalization:** Applied `np.log1p` to `price` and `area` to minimize the leverage of extreme outliers.
-* **Ordinal Encoding:** Structured text states into explicit mathematical rankings: 
-  ```python
-  {'unfurnished': 0, 'semi-furnished': 1, 'furnished': 2}
+Python, scikit-learn, pandas, numpy, seaborn.
+
+## Repository contents
+
+- `Housing_prediction.ipynb` — full pipeline: EDA, log-transforms, ordinal
+  encoding, OLS fit and evaluation.
+- `Housing_dataset.csv` — training data.
+- `housing_model.pkl` — serialized trained model (see "Next steps" for
+  planned inference script).
